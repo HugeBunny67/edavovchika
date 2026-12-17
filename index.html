@@ -963,9 +963,9 @@
         <span>NutriSnap</span>
       </div>
       <div class="header-actions">
-        <button type="button" class="api-badge" id="apiStatusBadge" title="Перейти к настройкам API">
+        <button type="button" class="api-badge" id="apiStatusBadge" title="Перейти к настройкам Groq API">
           <span class="api-dot"></span>
-          <span id="apiStatusText">Нет ключа API</span>
+          <span id="apiStatusText">Укажите ключ Groq</span>
         </button>
         <button type="button" class="icon-btn" id="themeToggleBtn" title="Сменить тему">🌙</button>
       </div>
@@ -1054,14 +1054,14 @@
 
       <div class="card">
         <div class="mode-switch">
-          <button type="button" class="mode-btn active" id="modeAiBtn">📷 По фото (ИИ)</button>
+          <button type="button" class="mode-btn active" id="modeAiBtn">📷 По фото (Qwen 3.8)</button>
           <button type="button" class="mode-btn" id="modeManualBtn">✍️ Вручную без фото</button>
         </div>
 
         <div id="aiComposerPanel">
           <div class="drop-zone" id="dropZone">
             <div class="drop-hint">
-              Прикрепите 1 или сразу несколько фото еды (сверху, сбоку, с линейкой или приборами для масштаба). Можно перетащить файлы или вставить из буфера (Ctrl+V).
+              Прикрепите от 1 до 3 фото еды (сверху, сбоку, с линейкой или приборами для масштаба). Можно перетащить файлы или вставить из буфера (Ctrl+V).
             </div>
             <div class="upload-buttons">
               <button type="button" class="btn btn-secondary btn-sm" id="cameraPickBtn">📷 Сделать фото</button>
@@ -1263,21 +1263,22 @@
 
     <section id="tab-settings" class="tab-section">
       <div class="card">
-        <div class="card-title">API-ключ Google AI Studio</div>
+        <div class="card-title">API-ключ Groq (Qwen 3.8 27B)</div>
         <div class="settings-group">
           <div>
-            <label class="field-label" for="apiKeyInput">Ключ Gemini API (модель gemini-4-hydrogen)</label>
+            <label class="field-label" for="apiKeyInput">Ключ Groq API (модель qwen/qwen3.8-27b)</label>
             <div class="input-with-btn">
-              <input type="password" id="apiKeyInput" placeholder="AIzaSy...">
+              <input type="password" id="apiKeyInput" placeholder="gsk_...">
               <button type="button" class="btn btn-secondary btn-sm" id="toggleApiKeyVisBtn">👁️</button>
             </div>
           </div>
           <div>
-            <label class="field-label" for="thinkingLevelSelect">Глубина размышлений gemini-4-hydrogen</label>
-            <select id="thinkingLevelSelect">
-              <option value="LOW">Быстро (LOW) — ответ за ~2–4 сек, минимум шансов на таймаут</option>
-              <option value="MEDIUM">Баланс (MEDIUM) — точнее оценка объёма и линейки</option>
-              <option value="HIGH">Максимум (HIGH) — глубокий анализ (может думать дольше 15 сек)</option>
+            <label class="field-label" for="reasoningEffortSelect">Уровень размышлений (reasoning_effort)</label>
+            <select id="reasoningEffortSelect">
+              <option value="high">Максимум (high / xhigh) — максимальный выхлоп (для 1–2 фото идеально)</option>
+              <option value="medium">Баланс (medium) — умный разбор и экономия токенов на 3 фото</option>
+              <option value="low">Быстро (low) — лёгкие размышления</option>
+              <option value="none">Без размышлений (none) — мгновенный ответ</option>
             </select>
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
@@ -1287,7 +1288,7 @@
             <button type="button" class="btn btn-danger btn-sm" id="clearApiKeyBtn">Удалить ключ</button>
           </div>
           <div class="hint-text" id="apiTestStatus" style="white-space: pre-wrap;">
-            Ключ хранится только локально в вашем браузере (localStorage) и отправляется напрямую на серверы Google при распознавании фото.
+            Ключ Groq (console.groq.com) хранится только локально в вашем браузере и отправляется напрямую на api.groq.com. На бесплатном тарифе лимит: до 3 фото за запрос и ~8000 токенов в минуту.
           </div>
         </div>
       </div>
@@ -1416,13 +1417,14 @@
       'use strict';
 
       const STORAGE_KEY = 'nutrisnap_app_v1';
-      const GEMINI_MODEL = 'gemini-4-hydrogen';
-      const GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models/' + GEMINI_MODEL + ':generateContent';
-      const REQUEST_TIMEOUT_MS = 15000;
+      const GROQ_MODEL = 'qwen/qwen3.8-27b';
+      const GROQ_ENDPOINT = 'https://api.groq.com/openai/v1/chat/completions';
+      const REQUEST_TIMEOUT_MS = 25000;
+      const MAX_PHOTOS_PER_MEAL = 3;
 
       const DEFAULT_STATE = {
-        apiKey: '',
-        thinkingLevel: 'MEDIUM',
+        groqApiKey: '',
+        groqReasoningEffort: 'high',
         theme: 'light',
         goals: { calories: 2000, protein: 120, fat: 70, carbs: 220 },
         meals: [],
@@ -1618,9 +1620,9 @@
         return JSON.parse(JSON.stringify(obj));
       }
 
-      function normalizeThinkingLevel(level) {
-        const val = typeof level === 'string' ? level.toUpperCase() : 'MEDIUM';
-        return (val === 'LOW' || val === 'MEDIUM' || val === 'HIGH') ? val : 'MEDIUM';
+      function normalizeEffort(val) {
+        const e = typeof val === 'string' ? val.toLowerCase() : 'high';
+        return (e === 'none' || e === 'low' || e === 'medium' || e === 'high') ? e : 'high';
       }
 
       function loadState() {
@@ -1629,8 +1631,8 @@
           if (!raw) return structuredCloneSafe(DEFAULT_STATE);
           const parsed = JSON.parse(raw);
           return {
-            apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey : '',
-            thinkingLevel: normalizeThinkingLevel(parsed.thinkingLevel),
+            groqApiKey: typeof parsed.groqApiKey === 'string' ? parsed.groqApiKey : '',
+            groqReasoningEffort: normalizeEffort(parsed.groqReasoningEffort),
             theme: parsed.theme === 'dark' ? 'dark' : 'light',
             goals: {
               calories: Math.max(1, round0(parsed.goals && parsed.goals.calories != null ? parsed.goals.calories : 2000)),
@@ -1716,12 +1718,12 @@
       function updateApiStatusBadge() {
         const badge = document.getElementById('apiStatusBadge');
         const txt = document.getElementById('apiStatusText');
-        if (state.apiKey && state.apiKey.trim().length > 10) {
+        if (state.groqApiKey && state.groqApiKey.trim().length > 10) {
           badge.classList.add('ok');
-          txt.textContent = 'API подключён';
+          txt.textContent = 'Groq подключён';
         } else {
           badge.classList.remove('ok');
-          txt.textContent = 'Укажите API-ключ';
+          txt.textContent = 'Укажите ключ Groq';
         }
       }
 
@@ -1741,7 +1743,7 @@
               const h = img.naturalHeight || img.height;
               if (!w || !h) throw new Error('Пустое изображение');
 
-              const maxApi = 1200;
+              const maxApi = 1024;
               const apiScale = Math.min(1, maxApi / Math.max(w, h));
               const apiW = Math.max(1, Math.round(w * apiScale));
               const apiH = Math.max(1, Math.round(h * apiScale));
@@ -1753,8 +1755,7 @@
               apiCtx.fillStyle = '#ffffff';
               apiCtx.fillRect(0, 0, apiW, apiH);
               apiCtx.drawImage(img, 0, 0, apiW, apiH);
-              const apiDataUrl = apiCanvas.toDataURL('image/jpeg', 0.8);
-              const apiBase64 = apiDataUrl.split(',')[1];
+              const apiDataUrl = apiCanvas.toDataURL('image/jpeg', 0.82);
 
               const maxThumb = 140;
               const thumbScale = Math.min(1, maxThumb / Math.max(w, h));
@@ -1772,8 +1773,7 @@
 
               resolve({
                 id: generateId('img'),
-                apiBase64: apiBase64,
-                mimeType: 'image/jpeg',
+                apiDataUrl: apiDataUrl,
                 thumbDataUrl: thumbDataUrl
               });
             } catch (err) {
@@ -1795,12 +1795,11 @@
         if (isAnalyzing) return;
 
         const files = Array.from(fileList);
-        const maxPhotos = 8;
-        if (pendingPhotos.length + files.length > maxPhotos) {
-          showToast('Можно прикрепить не более ' + maxPhotos + ' фото к одному приёму пищи.', 'error');
+        if (pendingPhotos.length + files.length > MAX_PHOTOS_PER_MEAL) {
+          showToast('Для Groq максимум ' + MAX_PHOTOS_PER_MEAL + ' фото за один запрос.', 'error');
         }
 
-        const slice = files.slice(0, Math.max(0, maxPhotos - pendingPhotos.length));
+        const slice = files.slice(0, Math.max(0, MAX_PHOTOS_PER_MEAL - pendingPhotos.length));
         for (const file of slice) {
           try {
             const compressed = await compressImageFile(file);
@@ -1843,7 +1842,7 @@
         });
 
         countLabel.textContent = pendingPhotos.length > 0
-          ? 'Прикреплено фото: ' + pendingPhotos.length
+          ? 'Прикреплено фото: ' + pendingPhotos.length + ' / ' + MAX_PHOTOS_PER_MEAL
           : '';
       }
 
@@ -1861,7 +1860,12 @@
       function extractJsonObject(rawText) {
         const fenceStart = new RegExp('^\\x60{3}(?:json)?\\s*', 'i');
         const fenceEnd = new RegExp('\\s*\\x60{3}$', 'i');
-        const cleaned = rawText.trim().replace(fenceStart, '').replace(fenceEnd, '').trim();
+        const cleaned = rawText
+          .replace(/<think>[\s\S]*?<\/think>/gi, '')
+          .trim()
+          .replace(fenceStart, '')
+          .replace(fenceEnd, '')
+          .trim();
 
         try {
           return JSON.parse(cleaned);
@@ -1878,23 +1882,29 @@
 
       function formatHttpErrorMessage(status, apiMsg) {
         if (status === 429) {
-          return 'Превышен лимит запросов бесплатного тарифа (429). Подождите минуту и попробуйте снова.';
+          return 'Превышен лимит Groq (429: 8000 токенов/мин или дневной лимит). Подождите 30–60 сек, либо при 3 фото снизьте уровень размышлений на «medium».\n' + (apiMsg || '');
         }
-        if (status === 400 || status === 401 || status === 403) {
-          return 'Ошибка доступа или неверный API-ключ (' + status + '). Проверьте ключ и регион/VPN.\n' + (apiMsg || '');
+        if (status === 413) {
+          return 'Запрос слишком большой для лимита Groq (413). Попробуйте 1–2 фото.\n' + (apiMsg || '');
+        }
+        if (status === 401 || status === 403) {
+          return 'Неверный ключ Groq API или нет доступа (' + status + '). Проверьте ключ (gsk_...) в Настройках.\n' + (apiMsg || '');
+        }
+        if (status === 400) {
+          return 'Ошибка формата запроса к Groq (400): ' + (apiMsg || 'Проверьте настройки или фото.');
         }
         if (status >= 500) {
-          return 'Сервер Google временно перегружен или недоступен (' + status + '). Попробуйте через пару секунд.';
+          return 'Сервер Groq временно недоступен (' + status + '). Попробуйте через пару секунд.';
         }
-        return 'Ошибка API (' + status + '): ' + (apiMsg || 'Неизвестная ошибка');
+        return 'Ошибка Groq API (' + status + '): ' + (apiMsg || 'Неизвестная ошибка');
       }
 
-      async function analyzePhotosWithGemini() {
+      async function analyzePhotosWithGroq() {
         showAnalyzeError('');
 
-        if (!state.apiKey || !state.apiKey.trim()) {
-          showAnalyzeError('Не указан API-ключ Google AI Studio. Откройте вкладку «Настройки» и вставьте ключ.');
-          showToast('Сначала укажите API-ключ в Настройках', 'error');
+        if (!state.groqApiKey || !state.groqApiKey.trim()) {
+          showAnalyzeError('Не указан API-ключ Groq. Откройте вкладку «Настройки» и вставьте ключ (gsk_...).');
+          showToast('Сначала укажите ключ Groq в Настройках', 'error');
           return;
         }
 
@@ -1914,7 +1924,7 @@
 
         let elapsedSec = 0;
         const updateLoadingBtn = () => {
-          btn.innerHTML = '<span class="spinner"></span><span>Анализирую... (' + elapsedSec + ' с)</span>';
+          btn.innerHTML = '<span class="spinner"></span><span>Qwen 3.8 думает... (' + elapsedSec + ' с)</span>';
         };
         updateLoadingBtn();
         const elapsedTimer = setInterval(() => {
@@ -1936,56 +1946,50 @@
 
           const systemText = [
             'Ты — профессиональный нутрициолог и эксперт по визуальной оценке порций еды.',
-            'Проанализируй ВСЕ приложенные фотографии одного приёма пищи (это могут быть разные ракурсы: сверху, сбоку, крупный план) вместе с комментарием пользователя.',
-            'Обязательно ищи на фото ориентиры масштаба: линейку (с делениями), вилку, ложку, нож, банковскую карту, диаметр стандартной тарелки или стакана, чтобы максимально точно оценить объём и вес порции.',
+            'Проанализируй все приложенные фотографии одного приёма пищи (разные ракурсы) вместе с комментарием пользователя.',
+            'Обязательно ищи на фото ориентиры масштаба: линейку (с делениями), столовые приборы, банковскую карту, диаметр стандартной тарелки или стакана, чтобы точно оценить объём и вес в граммах.',
             'Учитывай скрытые калории (масло при жарке, заправки, соусы), особенно если пользователь упомянул их в комментарии.',
-            'Оцени каждый компонент блюда и его примерный вес в граммах, затем суммируй общие КБЖУ всего приёма пищи.',
-            'Ответь строго в формате JSON на русском языке.'
+            'Распиши каждый ингредиент и его примерный вес в граммах, затем точно просуммируй итоговые КБЖУ.',
+            'Верни ответ СТРОГО в формате JSON-объекта на русском языке без постороннего текста, со следующими ключами:',
+            '{"dishName": "строка", "calories": число, "protein": число, "fat": число, "carbs": число, "breakdown": "строка с подробным разбором ингредиентов, их примерного веса в граммах и пояснением по масштабу"}'
           ].join(' ');
 
-          const parts = pendingPhotos.map(p => ({
-            inlineData: {
-              mimeType: p.mimeType,
-              data: p.apiBase64
-            }
+          const userContent = pendingPhotos.map(p => ({
+            type: 'image_url',
+            image_url: { url: p.apiDataUrl }
           }));
 
-          parts.push({
+          userContent.push({
+            type: 'text',
             text: userComment
-              ? 'Оцени КБЖУ еды на фото. Комментарий пользователя: "' + userComment + '"'
-              : 'Оцени КБЖУ еды на фото. Распиши предполагаемые ингредиенты и их примерный вес.'
+              ? 'Оцени КБЖУ еды на фото и верни JSON. Комментарий пользователя: "' + userComment + '"'
+              : 'Оцени КБЖУ еды на фото, распиши ингредиенты с примерным весом и верни JSON.'
           });
 
+          const effort = normalizeEffort(state.groqReasoningEffort);
+          const maxOut = pendingPhotos.length >= 3 ? 1300 : 2400;
+
           const payload = {
-            systemInstruction: {
-              parts: [{ text: systemText }]
-            },
-            contents: [{ parts: parts }],
-            generationConfig: {
-              thinkingConfig: {
-                thinkingLevel: normalizeThinkingLevel(state.thinkingLevel)
-              },
-              responseMimeType: 'application/json',
-              responseSchema: {
-                type: 'OBJECT',
-                properties: {
-                  dishName: { type: 'STRING' },
-                  calories: { type: 'NUMBER' },
-                  protein: { type: 'NUMBER' },
-                  fat: { type: 'NUMBER' },
-                  carbs: { type: 'NUMBER' },
-                  breakdown: { type: 'STRING' }
-                },
-                required: ['dishName', 'calories', 'protein', 'fat', 'carbs', 'breakdown']
-              }
-            }
+            model: GROQ_MODEL,
+            messages: [
+              { role: 'system', content: systemText },
+              { role: 'user', content: userContent }
+            ],
+            temperature: 0.2,
+            max_completion_tokens: maxOut,
+            response_format: { type: 'json_object' },
+            reasoning_effort: effort
           };
 
-          const response = await fetch(GEMINI_ENDPOINT, {
+          if (effort !== 'none') {
+            payload.reasoning_format = 'hidden';
+          }
+
+          const response = await fetch(GROQ_ENDPOINT, {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
-              'x-goog-api-key': state.apiKey.trim()
+              'Authorization': 'Bearer ' + state.groqApiKey.trim()
             },
             body: JSON.stringify(payload),
             signal: analyzeAbortController.signal
@@ -1998,26 +2002,16 @@
             throw new Error(formatHttpErrorMessage(response.status, apiMsg));
           }
 
-          if (data && data.promptFeedback && data.promptFeedback.blockReason) {
-            throw new Error('Запрос отклонён фильтром безопасности (' + data.promptFeedback.blockReason + ').');
-          }
-
-          const candidate = data && data.candidates ? data.candidates[0] : null;
-          if (!candidate) {
-            throw new Error('Модель не вернула ответ. Попробуйте другое фото.');
-          }
-          if (candidate.finishReason === 'SAFETY') {
-            throw new Error('Ответ заблокирован настройками безопасности модели.');
-          }
-
-          const rawParts = (candidate.content && candidate.content.parts) ? candidate.content.parts : [];
-          const textOutput = rawParts
-            .filter(p => !p.thought && typeof p.text === 'string')
-            .map(p => p.text)
-            .join('');
+          const choice = data && data.choices ? data.choices[0] : null;
+          const textOutput = choice && choice.message && typeof choice.message.content === 'string'
+            ? choice.message.content
+            : '';
 
           if (!textOutput.trim()) {
-            throw new Error('Модель вернула пустой ответ (возможно, превышен лимит размышлений).');
+            if (choice && choice.finish_reason === 'length') {
+              throw new Error('Модель потратила весь лимит токенов на размышления и не успела вывести ответ. Попробуйте выбрать уровень «medium» или отправить меньше фото.');
+            }
+            throw new Error('Модель вернула пустой ответ.');
           }
 
           const parsed = extractJsonObject(textOutput);
@@ -2043,17 +2037,17 @@
           const previewCard = document.getElementById('previewCard');
           previewCard.classList.add('visible');
           previewCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-          showToast('Фото распознано! Проверьте цифры и сохраните.', 'success');
+          showToast('Фото распознано за ' + elapsedSec + ' с!', 'success');
         } catch (err) {
           if (err.name === 'AbortError' || analyzeAbortReason) {
             if (analyzeAbortReason === 'user') {
               showAnalyzeError('Запрос отменён.');
             } else {
-              showAnalyzeError('Таймаут 15 секунд: сервер gemini-4-hydrogen не успел ответить. Попробуйте ещё раз или выберите «Быстро (LOW)» в Настройках.');
+              showAnalyzeError('Таймаут 25 секунд: сервер Groq не успел ответить. Попробуйте ещё раз или выберите уровень «medium» в Настройках.');
             }
           } else {
             const msg = err.name === 'TypeError'
-              ? 'Ошибка сети: проверьте интернет или VPN.'
+              ? 'Ошибка сети или блокировка доступа: проверьте интернет и при необходимости VPN.'
               : (err.message || 'Произошла ошибка при распознавании.');
             showAnalyzeError(msg);
           }
@@ -2816,8 +2810,8 @@
       }
 
       function renderSettingsInputs() {
-        document.getElementById('apiKeyInput').value = state.apiKey || '';
-        document.getElementById('thinkingLevelSelect').value = normalizeThinkingLevel(state.thinkingLevel);
+        document.getElementById('apiKeyInput').value = state.groqApiKey || '';
+        document.getElementById('reasoningEffortSelect').value = normalizeEffort(state.groqReasoningEffort);
         document.getElementById('goalCalInput').value = String(state.goals.calories);
         document.getElementById('goalProtInput').value = String(state.goals.protein);
         document.getElementById('goalFatInput').value = String(state.goals.fat);
@@ -2843,7 +2837,7 @@
         const cancelBtn = document.getElementById('cancelTestApiKeyBtn');
 
         if (!key) {
-          statusEl.textContent = 'Сначала введите API-ключ в поле выше.';
+          statusEl.textContent = 'Сначала введите API-ключ Groq (gsk_...) в поле выше.';
           return;
         }
 
@@ -2854,28 +2848,28 @@
 
         btn.disabled = true;
         cancelBtn.style.display = 'inline-flex';
-        statusEl.textContent = 'Отправляю тестовый запрос к gemini-4-hydrogen (режим LOW, таймаут 15 сек)...';
+        statusEl.textContent = 'Отправляю тестовый запрос к qwen/qwen3.8-27b на Groq...';
 
         testAbortReason = null;
         testAbortController = new AbortController();
         const timeoutId = setTimeout(() => {
           testAbortReason = 'timeout';
           if (testAbortController) testAbortController.abort();
-        }, REQUEST_TIMEOUT_MS);
+        }, 15000);
 
         try {
-          const res = await fetch(GEMINI_ENDPOINT, {
+          const res = await fetch(GROQ_ENDPOINT, {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
-              'x-goog-api-key': key
+              'Authorization': 'Bearer ' + key
             },
             body: JSON.stringify({
-              contents: [{ parts: [{ text: 'Ответь одним словом: ОК' }] }],
-              generationConfig: {
-                thinkingConfig: { thinkingLevel: 'LOW' },
-                maxOutputTokens: 128
-              }
+              model: GROQ_MODEL,
+              messages: [{ role: 'user', content: 'Ответь одним словом: ОК' }],
+              reasoning_effort: 'none',
+              max_completion_tokens: 32,
+              temperature: 0
             }),
             signal: testAbortController.signal
           });
@@ -2886,27 +2880,27 @@
             throw new Error(formatHttpErrorMessage(res.status, apiMsg));
           }
 
-          const candidate = data && data.candidates ? data.candidates[0] : null;
-          if (!candidate) {
+          const choice = data && data.choices ? data.choices[0] : null;
+          if (!choice || !choice.message) {
             throw new Error('Сервер ответил HTTP ' + res.status + ', но без ответа модели.');
           }
 
-          state.apiKey = key;
+          state.groqApiKey = key;
           saveStateSafely();
           updateApiStatusBadge();
-          statusEl.textContent = '✅ Подключение успешно! Ключ сохранён и работает с gemini-4-hydrogen.';
-          showToast('API-ключ работает!', 'success');
+          statusEl.textContent = '✅ Подключение успешно! Ключ сохранён и работает с qwen/qwen3.8-27b на Groq.';
+          showToast('Groq API-ключ работает!', 'success');
         } catch (err) {
           if (err.name === 'AbortError' || testAbortReason) {
             if (testAbortReason === 'user') {
               statusEl.textContent = 'Тест ключа отменён.';
             } else {
-              statusEl.textContent = '❌ Таймаут 15 секунд: сервер gemini-4-hydrogen не успел ответить. Попробуйте снова или проверьте интернет/VPN.';
-              showToast('Таймаут теста ключа (15 с)', 'error');
+              statusEl.textContent = '❌ Таймаут 15 секунд: сервер Groq не ответил. Проверьте интернет или VPN.';
+              showToast('Таймаут теста ключа', 'error');
             }
           } else {
             const msg = err.name === 'TypeError'
-              ? 'Ошибка сети: проверьте интернет или VPN.'
+              ? 'Ошибка сети или доступа: проверьте интернет и при необходимости VPN.'
               : (err.message || 'Неизвестная ошибка');
             statusEl.textContent = '❌ Ошибка проверки:\n' + msg;
             showToast('Ключ не прошёл проверку', 'error');
@@ -2924,16 +2918,16 @@
         const includeKey = document.getElementById('exportIncludeKey').checked;
         const payload = {
           app: 'NutriSnap',
-          version: 1,
+          version: 2,
           exportedAt: new Date().toISOString(),
           theme: state.theme,
-          thinkingLevel: state.thinkingLevel,
+          groqReasoningEffort: state.groqReasoningEffort,
           goals: state.goals,
           meals: state.meals,
           weights: state.weights
         };
-        if (includeKey && state.apiKey) {
-          payload.apiKey = state.apiKey;
+        if (includeKey && state.groqApiKey) {
+          payload.groqApiKey = state.groqApiKey;
         }
 
         const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
@@ -2976,11 +2970,11 @@
             if (Array.isArray(parsed.weights)) {
               state.weights = parsed.weights.filter(w => w && typeof w.date === 'string' && parseSafeNumber(w.weight) > 0);
             }
-            if (typeof parsed.apiKey === 'string' && parsed.apiKey.trim()) {
-              state.apiKey = parsed.apiKey.trim();
+            if (typeof parsed.groqApiKey === 'string' && parsed.groqApiKey.trim()) {
+              state.groqApiKey = parsed.groqApiKey.trim();
             }
-            if (typeof parsed.thinkingLevel === 'string') {
-              state.thinkingLevel = normalizeThinkingLevel(parsed.thinkingLevel);
+            if (typeof parsed.groqReasoningEffort === 'string') {
+              state.groqReasoningEffort = normalizeEffort(parsed.groqReasoningEffort);
             }
             if (parsed.theme === 'dark' || parsed.theme === 'light') {
               applyTheme(parsed.theme);
@@ -3108,7 +3102,7 @@
           }
         });
 
-        document.getElementById('analyzeBtn').addEventListener('click', analyzePhotosWithGemini);
+        document.getElementById('analyzeBtn').addEventListener('click', analyzePhotosWithGroq);
         document.getElementById('cancelAnalyzeBtn').addEventListener('click', () => {
           if (analyzeAbortController) {
             analyzeAbortReason = 'user';
@@ -3138,21 +3132,21 @@
           inp.type = inp.type === 'password' ? 'text' : 'password';
         });
 
-        document.getElementById('thinkingLevelSelect').addEventListener('change', (e) => {
-          state.thinkingLevel = normalizeThinkingLevel(e.target.value);
+        document.getElementById('reasoningEffortSelect').addEventListener('change', (e) => {
+          state.groqReasoningEffort = normalizeEffort(e.target.value);
           saveStateSafely();
-          showToast('Уровень размышлений: ' + state.thinkingLevel, 'success');
+          showToast('Размышления Qwen 3.8: ' + state.groqReasoningEffort, 'success');
         });
 
         document.getElementById('saveApiKeyBtn').addEventListener('click', () => {
-          state.apiKey = document.getElementById('apiKeyInput').value.trim();
+          state.groqApiKey = document.getElementById('apiKeyInput').value.trim();
           saveStateSafely();
           updateApiStatusBadge();
-          showToast(state.apiKey ? 'API-ключ сохранён' : 'Ключ очищен', 'success');
+          showToast(state.groqApiKey ? 'Ключ Groq сохранён' : 'Ключ очищен', 'success');
         });
 
         document.getElementById('clearApiKeyBtn').addEventListener('click', () => {
-          state.apiKey = '';
+          state.groqApiKey = '';
           document.getElementById('apiKeyInput').value = '';
           saveStateSafely();
           updateApiStatusBadge();
